@@ -97,13 +97,15 @@ function check(name, cond, detail) {
   const seed = await page.evaluate(() => JSON.stringify({ local: window.__store, sync: window.__sync }));
   for (const [name, url, viewport] of [
     ["popup", "/src/popup/popup.html", { width: 360, height: 560 }],
+    ["popup-playing", "/src/popup/popup.html", { width: 360, height: 560 }],
     ["dashboard", "/src/dashboard/dashboard.html", { width: 1180, height: 1500 }],
   ]) {
     const p = await browser.newPage({ viewport, deviceScaleFactor: 2 });
     p.on("pageerror", (e) => { console.log(`${name} ERROR`, e.message); failures++; });
     await p.route("**/src/lib/languages.js", async (route) => {
       const body = fs.readFileSync(path.join(root, "src/lib/languages.js"), "utf8");
-      route.fulfill({ contentType: "text/javascript", body: fs.readFileSync(path.join(__dirname, "fake-browser.js"), "utf8") + `\n;(${seedStore})(${seed});\n` + body });
+      const playing = name === "popup-playing" ? `\n;(${fakePlaying})();\n` : "";
+      route.fulfill({ contentType: "text/javascript", body: fs.readFileSync(path.join(__dirname, "fake-browser.js"), "utf8") + `\n;(${seedStore})(${seed});\n` + playing + body });
     });
     await p.goto(base + url);
     await sleep(800);
@@ -111,6 +113,23 @@ function check(name, cond, detail) {
     const text = await p.evaluate(() => document.body.innerText);
     check(`${name} renders languages`, /Spanish|Japanese/.test(text));
     check(`${name} includes the other device`, /2 devices|Laptop/.test(text));
+    if (name.startsWith("popup")) {
+      const rowsCollapsed = await p.locator(".lang-row").count();
+      const focus = await p.textContent(".focus-lang");
+      check(`${name} opens showing one language`, rowsCollapsed === 0 && !!focus, focus);
+      if (name === "popup-playing") {
+        check("popup focuses the playing video's language", focus === "Spanish");
+        check("correction controls hidden until asked", (await p.locator("#now select").count()) === 0);
+        await p.click(".fix-toggle");
+        await sleep(200);
+        check("'Wrong language?' reveals controls", (await p.locator("#now select").count()) === 1);
+      }
+      await p.click("#toggle-all");
+      await sleep(300);
+      const rowsExpanded = await p.locator(".lang-row").count();
+      check(`${name} 'Show all' lists every language`, rowsExpanded >= 5, `${rowsExpanded} rows`);
+      await p.screenshot({ path: path.join(__dirname, `${name}-expanded.png`), fullPage: true });
+    }
     if (name === "dashboard") {
       check("dashboard shows subtitle breakdown", /Same-language subtitles/.test(text) && /Without subtitles/.test(text));
       const before = await p.textContent("#t-total");
@@ -130,6 +149,14 @@ function check(name, cond, detail) {
   console.log(failures ? `\n${failures} check(s) failed` : "\nAll e2e checks passed");
   process.exit(failures ? 1 : 0);
 })();
+
+/** Runs in the page: pretend a Spanish video is playing in the current tab. */
+function fakePlaying() {
+  browser.runtime.onMessage.addListener((m) => (m.type === "getTabStatus"
+    ? Promise.resolve({ videoKey: "youtube:abc", title: "Un día en Madrid", site: "youtube.com", lang: "es",
+      source: "autoCaptions", playing: true, subtitles: { on: true, lang: "es" } })
+    : undefined));
+}
 
 /** Runs in the page: seed storage with the e2e results plus demo history. */
 function seedStore(existing) {

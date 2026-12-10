@@ -9,36 +9,70 @@
   let tabId = null;
   let settings = { ...DEFAULT_SETTINGS };
   let lastNowSig = null;
+  let expanded = false; // "show all languages"
+  let fixOpen = false;  // "wrong language?" controls
+
+  const RANGE_LABEL = { today: "today", "7d": "in the last 7 days", "30d": "in the last 30 days", all: "in total" };
 
   async function render() {
     const data = await LWData.load();
     const all = data.local;
     settings = { ...DEFAULT_SETTINGS, ...(all.settings || {}) };
+    const status = tabId == null ? null : await api.runtime.sendMessage({ type: "getTabStatus", tabId }).catch(() => null);
+
     // Totals combine every synced device.
     const slots = LWStats.colorSlots(LWStats.aggregate(data.rows, null).byLang, LWUI.SERIES_COUNT);
     const agg = LWStats.aggregate(data.rows, LWStats.rangeFor(range, dayKey()));
+    const sorted = LWStats.sortedLangs(agg.byLang);
 
-    document.getElementById("total").textContent = formatDuration(agg.total);
-    const label = { today: "watched today", "7d": "watched in the last 7 days", "30d": "watched in the last 30 days", all: "watched in total" }[range];
-    const nLangs = Object.keys(agg.byLang).filter((l) => l !== "und").length;
+    // The language to focus on: what's playing in this tab, else the last one watched.
+    let focus = status && status.lang !== "und" ? status.lang : null;
+    let focusNote = focus ? "" : "last watched";
+    if (!focus) {
+      const latest = data.entries.filter((e) => e.l !== "und").sort((a, b) => (b.ts || 0) - (a.ts || 0))[0];
+      focus = latest ? latest.l : null;
+    }
+    const showAll = expanded || !focus;
+
+    const hero = document.getElementById("total");
+    const label = document.getElementById("total-label");
+    const subsLine = document.getElementById("subs-line");
     const nDevices = new Set(data.rows.map((r) => r.dev)).size;
-    document.getElementById("total-label").textContent =
-      `${label} · ${nLangs} language${nLangs === 1 ? "" : "s"}${nDevices > 1 ? ` · ${nDevices} devices` : ""}`;
-    const noSubs = agg.total ? Math.round(((agg.total - agg.subTotal) / agg.total) * 100) : 0;
-    document.getElementById("subs-line").textContent = agg.total ? `${noSubs}% without subtitles` : "";
-    document.getElementById("langs").replaceChildren(langList(LWStats.sortedLangs(agg.byLang), agg.total, slots));
+    const devText = nDevices > 1 ? ` · ${nDevices} devices` : "";
+    if (showAll) {
+      const nLangs = sorted.filter(([l]) => l !== "und").length;
+      hero.textContent = formatDuration(agg.total);
+      label.textContent = `watched ${RANGE_LABEL[range]} · ${nLangs} language${nLangs === 1 ? "" : "s"}${devText}`;
+      const noSubs = agg.total ? Math.round(((agg.total - agg.subTotal) / agg.total) * 100) : 0;
+      subsLine.textContent = agg.total ? `${noSubs}% without subtitles` : "";
+      document.getElementById("langs").replaceChildren(langList(sorted, agg.total, slots));
+    } else {
+      const sub = agg.subs[focus] || { s: 0, c: 0 };
+      hero.textContent = formatDuration(sub.s);
+      label.replaceChildren(
+        el("strong", { class: "focus-lang", text: languageName(focus) }),
+        ` watched ${RANGE_LABEL[range]}${devText}${focusNote ? ` (${focusNote})` : ""}`,
+      );
+      subsLine.textContent = sub.s ? `${Math.round(((sub.s - Math.min(sub.c, sub.s)) / sub.s) * 100)}% without subtitles` : "";
+      document.getElementById("langs").replaceChildren();
+    }
+
+    const toggle = document.getElementById("toggle-all");
+    const others = sorted.filter(([l]) => l !== focus).length;
+    toggle.hidden = !focus || (!expanded && others === 0);
+    toggle.textContent = expanded ? "Show less" : `Show all languages (${sorted.length})`;
+    toggle.setAttribute("aria-expanded", String(expanded));
 
     for (const b of document.querySelectorAll("#range button")) b.setAttribute("aria-pressed", String(b.dataset.range === range));
     const pause = document.getElementById("pause");
     pause.textContent = settings.trackingPaused ? "Resume tracking" : "Pause tracking";
     pause.classList.toggle("primary", settings.trackingPaused);
 
-    await renderNow(all);
+    renderNow(all, status);
   }
 
-  async function renderNow(all) {
+  function renderNow(all, status) {
     const box = document.getElementById("now");
-    const status = tabId == null ? null : await api.runtime.sendMessage({ type: "getTabStatus", tabId }).catch(() => null);
     if (!status) {
       lastNowSig = null;
       box.replaceChildren(
@@ -51,7 +85,7 @@
     const siteRules = all.siteRules || {};
     // Don't rebuild (and reset the user's half-made selection) if nothing changed.
     const sig = JSON.stringify([status.videoKey, status.lang, status.source, status.playing, status.title, status.subtitles,
-      overrides[status.videoKey], siteRules[status.site], settings.trackingPaused]);
+      overrides[status.videoKey], siteRules[status.site], settings.trackingPaused, fixOpen]);
     if (sig === lastNowSig) return;
     lastNowSig = sig;
     const hasOverride = !!overrides[status.videoKey];
@@ -100,8 +134,12 @@
         el("span", { class: "source", text: ` · ${(SOURCES[status.source] || SOURCES.none).label}` }),
       ]),
       el("div", { class: "source" }, subtitleText(status.subtitles)),
-      controls,
-      ruleRow,
+      el("button", {
+        type: "button", class: "link fix-toggle", "aria-expanded": String(fixOpen),
+        text: fixOpen ? "Hide" : "Wrong language?",
+        onclick: () => { fixOpen = !fixOpen; lastNowSig = null; render(); },
+      }),
+      ...(fixOpen ? [controls, ruleRow] : []),
     );
   }
 
@@ -123,6 +161,7 @@
     const b = e.target.closest("button[data-range]");
     if (b) { range = b.dataset.range; render(); }
   });
+  document.getElementById("toggle-all").addEventListener("click", () => { expanded = !expanded; render(); });
   document.getElementById("pause").addEventListener("click", async () => {
     const { settings: s = {} } = await api.storage.local.get("settings");
     await api.storage.local.set({ settings: { ...DEFAULT_SETTINGS, ...s, trackingPaused: !settings.trackingPaused } });
