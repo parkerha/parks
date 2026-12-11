@@ -79,6 +79,19 @@ function check(name, cond, detail) {
   check("time with subtitles recorded separately", ent.c >= 4 && ent.c <= 6.5 && ent.s > ent.c + 1.5, `${ent.c.toFixed(1)}s of ${ent.s.toFixed(1)}s`);
   check("subtitle language recorded", ent.cl && ent.cl.es >= 4, JSON.stringify(ent.cl));
 
+  // Focus: another app takes focus for ~5s while the video keeps playing.
+  const bgBefore = (await entries()).find((e) => e.l === "ja").b || 0;
+  await page.evaluate(() => { window.__fireFocus(-1); document.getElementById("v").play(); });
+  await sleep(5200);
+  await page.evaluate(() => window.__fireFocus(1));
+  await sleep(2200);
+  await page.evaluate(() => document.getElementById("v").pause());
+  await sleep(500);
+  const fe = (await entries()).find((e) => e.l === "ja");
+  const bgAdded = (fe.b || 0) - bgBefore;
+  check("unfocused time recorded as background", bgAdded >= 4.5 && bgAdded <= 6, `${bgAdded.toFixed(1)}s in background`);
+  check("focused time not marked background", fe.s - fe.b > 20, `${(fe.s - fe.b).toFixed(1)}s focused`);
+
   // Sync: this device publishes a compact summary.
   await page.evaluate(() => browser.runtime.sendMessage({ type: "syncNow" }));
   const syncKeys = await page.evaluate(() => Object.keys(window.__sync));
@@ -111,7 +124,7 @@ function check(name, cond, detail) {
     await sleep(800);
     await p.screenshot({ path: path.join(__dirname, `${name}.png`), fullPage: true });
     const text = await p.evaluate(() => document.body.innerText);
-    check(`${name} renders languages`, /Spanish|Japanese/.test(text));
+    check(`${name} renders languages`, /Spanish|Japanese|French|Korean|German/.test(text));
     check(`${name} includes the other device`, /2 devices|Laptop/.test(text));
     if (name.startsWith("popup")) {
       const rowsCollapsed = await p.locator(".lang-row").count();
@@ -137,6 +150,11 @@ function check(name, cond, detail) {
       await sleep(200);
       const after = await p.textContent("#t-total");
       check("subtitle filter changes totals", before !== after, `${before} -> ${after}`);
+      await p.selectOption("#focus-filter", "background");
+      await sleep(200);
+      const bgOnly = await p.textContent("#t-total");
+      check("focus filter changes totals", bgOnly !== after && /Firefox focused/.test(await p.textContent("#focus")), `background only: ${bgOnly}`);
+      await p.selectOption("#focus-filter", "all");
       await p.selectOption("#subs-filter", "all");
       await sleep(200);
       await p.screenshot({ path: path.join(__dirname, `${name}.png`), fullPage: true });
@@ -170,7 +188,8 @@ function seedStore(existing) {
       const k = `demo:${l}:${n % 5}`;
       const secs = s * (0.4 + ((n * 7 + i) % 10) / 10);
       const c = (n + i) % 4 === 0 ? 0 : secs * (((n + i) % 3) / 3);
-      window.__store[`e:${day(n)}|${l}|${k}`] = { k, d: day(n), l, s: secs, c, cl: c ? { [(n % 2) ? l : "en"]: c } : {}, t: `Demo video ${l} #${n % 5}`, u: "https://example.com", h: i % 2 ? "youtube.com" : "netflix.com", src: "audioTrack", ts: Date.now() - n * 864e5 };
+      const b = secs * (((n * 3 + i) % 5) / 10);
+      window.__store[`e:${day(n)}|${l}|${k}`] = { k, d: day(n), l, s: secs, c, b, cb: Math.min(b, c) / 2, cl: c ? { [(n % 2) ? l : "en"]: c } : {}, t: `Demo video ${l} #${n % 5}`, u: "https://example.com", h: i % 2 ? "youtube.com" : "netflix.com", src: "audioTrack", ts: Date.now() - n * 864e5 };
     });
   }
   window.__store.siteRules = { "crunchyroll.com": "ja" };

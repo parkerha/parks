@@ -30,6 +30,8 @@
       const n = Math.min(seconds, Number(v) || 0);
       if (code && n > 0) subLangs[code] = (subLangs[code] || 0) + n;
     }
+    const bgSeconds = Math.min(seconds, Math.max(0, Number(rec.bgSeconds) || 0));
+    const subBgSeconds = Math.min(subSeconds, bgSeconds, Math.max(0, Number(rec.subBgSeconds) || 0));
     const day = dayKey();
     const id = Stats.entryId(rec.videoKey, day, lang);
     await serial(async () => {
@@ -40,6 +42,8 @@
         l: lang,
         s: (cur ? cur.s : 0) + seconds,
         c: (cur && cur.c ? cur.c : 0) + subSeconds,
+        b: (cur && cur.b ? cur.b : 0) + bgSeconds,
+        cb: (cur && cur.cb ? cur.cb : 0) + subBgSeconds,
         cl: mergeLangMaps(cur && cur.cl, subLangs),
         t: String(rec.title || (cur && cur.t) || "").slice(0, 300),
         u: String(rec.url || (cur && cur.u) || "").slice(0, 2000),
@@ -280,6 +284,38 @@
     }
   });
 
+  // ---------------------------------------------------------- window focus
+  //
+  // A tab is "focused" when it's the selected tab of the Firefox window that has
+  // OS focus. Playing a game, minimizing Firefox, or switching tabs makes it background.
+
+  const WINDOW_ID_NONE = (api.windows && api.windows.WINDOW_ID_NONE) ?? -1;
+  let focusedWindowId = null; // null = not known yet
+
+  function isTabFocused(tab) {
+    if (!tab || !tab.active) return false;
+    return focusedWindowId === null || tab.windowId === focusedWindowId;
+  }
+
+  async function broadcastFocus() {
+    if (!tabStatus.size) return;
+    const tabs = await api.tabs.query({}).catch(() => []);
+    for (const t of tabs) {
+      if (tabStatus.has(t.id)) api.tabs.sendMessage(t.id, { type: "focus", focused: isTabFocused(t) }).catch(() => {});
+    }
+  }
+
+  if (api.windows) {
+    api.windows.getLastFocused().then((w) => {
+      if (focusedWindowId === null) focusedWindowId = w && w.focused ? w.id : WINDOW_ID_NONE;
+    }).catch(() => {});
+    api.windows.onFocusChanged.addListener((windowId) => {
+      focusedWindowId = windowId;
+      broadcastFocus();
+    });
+  }
+  api.tabs.onActivated.addListener(() => broadcastFocus());
+
   // ------------------------------------------------------------- messages
 
   api.runtime.onMessage.addListener((msg, sender) => {
@@ -297,6 +333,8 @@
         updateBadge(tabId);
         return Promise.resolve(true);
       }
+      case "getFocus":
+        return Promise.resolve(isTabFocused(sender.tab));
       case "getTabStatus":
         return Promise.resolve(bestStatus(msg.tabId));
       case "setOverride":

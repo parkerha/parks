@@ -9,6 +9,7 @@
   let range = "30d";
   let device = "";      // "" = all devices
   let subsMode = "all"; // all | without | with
+  let focusMode = "all"; // all | focused | background
   let videoFilter = "";
   let videoLimit = 100;
   let state = null; // { all, entries, rows, devices, deviceId, syncInfo, slots }
@@ -38,13 +39,15 @@
     if (device && !state.devices[device]) device = "";
     const r = currentRange();
     const deviceRows = device ? state.rows.filter((row) => row.dev === device) : state.rows;
-    const rows = S.filterSubs(deviceRows, subsMode);
+    const rows = S.filterRows(deviceRows, subsMode, focusMode);
     const agg = S.aggregate(rows, r);
-    const localEntries = !device || device === deviceId ? S.filterSubs(state.entries, subsMode) : [];
+    const localEntries = !device || device === deviceId ? S.filterRows(state.entries, subsMode, focusMode) : [];
     const vids = S.videos(localEntries, r);
     const sorted = S.sortedLangs(agg.byLang);
     const nDays = S.daysBetween(r.from, r.to).length;
-    const subAgg = S.aggregate(deviceRows, r); // the subtitle breakdown ignores the subtitle filter
+    // Each breakdown ignores its own filter (so it always shows both sides) but honours the other.
+    const subAgg = S.aggregate(S.filterRows(deviceRows, "all", focusMode), r);
+    const focusAgg = S.aggregate(S.filterRows(deviceRows, subsMode, "all"), r);
 
     for (const b of document.querySelectorAll("#range button")) b.setAttribute("aria-pressed", String(b.dataset.range === range));
     renderFilters();
@@ -57,10 +60,21 @@
     const noSubs = subAgg.total - subAgg.subTotal;
     document.getElementById("t-nosubs").textContent = subAgg.total ? `${Math.round((noSubs / subAgg.total) * 100)}%` : "–";
     document.getElementById("t-nosubs-sub").textContent = subAgg.total ? formatDuration(noSubs) : "";
+    const bg = focusAgg.bgTotal;
+    document.getElementById("t-bg").textContent = focusAgg.total ? `${Math.round((bg / focusAgg.total) * 100)}%` : "–";
+    document.getElementById("t-bg-sub").textContent = focusAgg.total ? formatDuration(bg) : "";
 
     document.getElementById("langs").replaceChildren(langList(sorted, agg.total, slots));
     renderChart(agg, r, slots);
-    renderSubtitles(subAgg);
+    renderSplit("subs", subAgg, (v) => {
+      const c = Math.min(v.c, v.s);
+      const cs = Math.min(v.cs, c);
+      return [["subs-none", v.s - c, "No subtitles"], ["subs-same", cs, "Same-language subtitles"], ["subs-other", c - cs, "Other-language subtitles"]];
+    });
+    renderSplit("focus", focusAgg, (v) => {
+      const b = Math.min(v.b || 0, v.s);
+      return [["focus-fg", v.s - b, "Firefox focused"], ["focus-bg", b, "In background"]];
+    });
     renderVideos(vids, sorted);
     renderDevices(r);
     renderRules();
@@ -75,6 +89,7 @@
       ...ids.map((id) => el("option", { value: id, text: deviceName(id) })));
     sel.value = device;
     document.getElementById("subs-filter").value = subsMode;
+    document.getElementById("focus-filter").value = focusMode;
   }
 
   function deviceName(id) {
@@ -84,33 +99,30 @@
 
   // ------------------------------------------------------------ subtitles
 
-  function renderSubtitles(agg) {
-    const box = document.getElementById("subs");
+  /** Per-language 100% bars split into parts: partsOf(v) -> [[cssClass, seconds, label]]. */
+  function renderSplit(boxId, agg, partsOf) {
+    const box = document.getElementById(boxId);
     const langs = S.sortedLangs(agg.byLang);
     if (!langs.length) {
       box.replaceChildren(el("p", { class: "empty", text: "Nothing watched in this period yet." }));
       return;
     }
-    const parts = (v) => {
-      const c = Math.min(v.c, v.s);
-      const cs = Math.min(v.cs, c);
-      return [["none", v.s - c, "No subtitles"], ["same", cs, "Same-language subtitles"], ["other", c - cs, "Other-language subtitles"]];
-    };
-    const legend = el("div", { class: "legend" }, parts({ s: 0, c: 0, cs: 0 }).map(([key, , label]) =>
-      el("span", {}, [el("span", { class: `key subs-${key}` }), label])));
+    const zero = { s: 0, c: 0, cs: 0, b: 0 };
+    const legend = el("div", { class: "legend" }, partsOf(zero).map(([cls, , label]) =>
+      el("span", {}, [el("span", { class: `key ${cls}` }), label])));
     const ul = el("ul", { class: "subs-list" });
-    const all = { s: agg.total, c: agg.subTotal, cs: agg.subSame };
+    const all = { s: agg.total, c: agg.subTotal, cs: agg.subSame, b: agg.bgTotal };
     for (const [lang, v] of [["__all", all], ...langs.map(([l]) => [l, agg.subs[l]])]) {
-      const ps = parts(v);
+      const ps = partsOf(v);
       const name = lang === "__all" ? "All languages" : languageName(lang);
       ul.append(el("li", { class: lang === "__all" ? "subs-row total" : "subs-row" }, [
         el("div", { class: "subs-head" }, [el("span", { text: name }), el("span", { class: "num", text: formatDuration(v.s) })]),
         el("div", { class: "subs-bar", role: "img", "aria-label": `${name}: ${ps.map(([, secs, label]) => `${label} ${formatDuration(secs)}`).join(", ")}` },
-          ps.filter(([, secs]) => secs > 0).map(([key, secs, label]) => el("span", {
-            class: `subs-${key}`, style: `flex-grow:${secs}`, title: `${label}: ${formatDuration(secs)} (${Math.round((secs / v.s) * 100)}%)`,
+          ps.filter(([, secs]) => secs > 0).map(([cls, secs, label]) => el("span", {
+            class: cls, style: `flex-grow:${secs}`, title: `${label}: ${formatDuration(secs)} (${Math.round((secs / v.s) * 100)}%)`,
           }))),
-        el("div", { class: "subs-nums secondary num" }, ps.map(([key, secs]) =>
-          el("span", {}, [el("span", { class: `key subs-${key}` }), `${formatDuration(secs)} · ${v.s ? Math.round((secs / v.s) * 100) : 0}%`]))),
+        el("div", { class: "subs-nums secondary num" }, ps.map(([cls, secs]) =>
+          el("span", {}, [el("span", { class: `key ${cls}` }), `${formatDuration(secs)} · ${v.s ? Math.round((secs / v.s) * 100) : 0}%`]))),
       ]));
     }
     box.replaceChildren(legend, ul);
@@ -470,11 +482,12 @@
 
   document.getElementById("export-csv").addEventListener("click", () => {
     const rows = [["date", "language", "language_name", "seconds", "seconds_with_subtitles",
-      "seconds_with_same_language_subtitles", "subtitle_languages", "site", "title", "url", "video_key"]];
+      "seconds_with_same_language_subtitles", "subtitle_languages", "seconds_in_background",
+      "seconds_in_background_with_subtitles", "site", "title", "url", "video_key"]];
     for (const e of [...state.entries].sort((a, b) => a.d.localeCompare(b.d))) {
       const subLangs = Object.entries(e.cl || {}).map(([l, v]) => `${l}:${Math.round(v)}`).join(" ");
       rows.push([e.d, e.l, languageName(e.l), Math.round(e.s), Math.round(e.c || 0), Math.round(S.sameLangSubs(e)),
-        subLangs, e.h, e.t, e.u, e.k]);
+        subLangs, Math.round(e.b || 0), Math.round(e.cb || 0), e.h, e.t, e.u, e.k]);
     }
     download(`lingua-watch-${dayKey()}.csv`, rows.map((r) => r.map(csvCell).join(",")).join("\n"), "text/csv");
   });
@@ -517,6 +530,9 @@
   });
   document.getElementById("subs-filter").addEventListener("change", (e) => {
     subsMode = e.target.value; videoLimit = 100; render();
+  });
+  document.getElementById("focus-filter").addEventListener("change", (e) => {
+    focusMode = e.target.value; videoLimit = 100; render();
   });
   document.getElementById("sync-now").addEventListener("click", async () => {
     await api.runtime.sendMessage({ type: "syncNow" });

@@ -58,6 +58,12 @@ Unknown languages are still tracked, under "Unknown". You can reassign them late
 
 Total time is unchanged. The dashboard splits each language into *no subtitles*, *same-language subtitles* and *other-language subtitles*. A **Count** filter switches every chart and total to "without subtitles only" or "with subtitles only".
 
+**Focus.** Every second is also marked focused or background:
+- **Focused:** the video's tab is the selected tab in the Firefox window you're using.
+- **Background:** another app is in front (a game, say), Firefox is minimized, or another tab or window is selected.
+
+This uses Firefox's window-focus events, so a video on a second monitor counts as background while you're working in another app. Total time still includes both. The dashboard has a Focus card and a **Focus** filter. You can combine it with the subtitles filter, e.g. "focused + no subtitles" for full-attention immersion.
+
 ## Syncing between computers
 
 Install the extension on each computer, sign in to the same Firefox account, and make sure **Add-ons** is checked under Firefox Sync settings. Totals in the popup and dashboard then combine all devices.
@@ -99,7 +105,7 @@ Layout:
 - `src/lib/`: shared pure helpers (`languages.js`, `stats.js`, `tracker.js`), `data.js` (combines local + synced data) and UI helpers
 - `src/popup/`, `src/dashboard/`: the UI
 
-Storage: one entry per (day, language, video) under `e:<day>|<lang>|<videoKey>`, including seconds with subtitles (`c`) and per-subtitle-language seconds (`cl`). Everything else is computed from those entries.
+Storage: one entry per (day, language, video) under `e:<day>|<lang>|<videoKey>`, including seconds with subtitles (`c`), per-subtitle-language seconds (`cl`), background seconds (`b`) and seconds both subtitled and in background (`cb`). Everything else is computed from those entries.
 
 Sync keys: `dev:<id>` (name), `h:<id>:<YYYY-MMa|b>` (daily data per half-month), `a:<id>` (older monthly totals) and `siteRules`.
 

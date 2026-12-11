@@ -99,7 +99,7 @@ test("subtitle aggregation and filtering", () => {
   const agg = S.aggregate(entries, null);
   assert.equal(agg.subTotal, 60);
   assert.equal(agg.subSame, 40);
-  assert.deepEqual(agg.subs.es, { s: 100, c: 60, cs: 40 });
+  assert.deepEqual(agg.subs.es, { s: 100, c: 60, cs: 40, b: 0 });
   assert.equal(S.aggregate(S.filterSubs(entries, "without"), null).total, 90);
   assert.equal(S.aggregate(S.filterSubs(entries, "with"), null).total, 60);
   assert.equal(S.filterSubs(entries, "with").length, 1);
@@ -139,4 +139,31 @@ test("parseSync reads devices and their rows", () => {
   assert.ok(devices.zzz.name);
   assert.equal(rowsByDevice.abc.length, 2);
   assert.deepEqual(rowsByDevice.abc.find((r) => r.l === "ja").d, "2025-01-01");
+});
+
+test("focus x subtitles filtering uses the joint split", () => {
+  // 100s: 60 with subs, 30 in background, 10 of which were subtitled.
+  const e = [{ k: "a", d: "2026-12-11", l: "es", s: 100, c: 60, cs: 30, b: 30, cb: 10 }];
+  const total = (subs, focus) => S.aggregate(S.filterRows(e, subs, focus), null).total;
+  assert.equal(total("all", "all"), 100);
+  assert.equal(total("all", "background"), 30);
+  assert.equal(total("all", "focused"), 70);
+  assert.equal(total("with", "background"), 10);
+  assert.equal(total("with", "focused"), 50);
+  assert.equal(total("without", "background"), 20);
+  assert.equal(total("without", "focused"), 20); // the "full attention, no subs" number
+  const fg = S.aggregate(S.filterRows(e, "all", "focused"), null);
+  assert.equal(fg.bgTotal, 0);
+  assert.equal(fg.subTotal, 50);
+  assert.equal(fg.subSame, 25); // cs split in proportion
+  assert.equal(S.aggregate(e, null).bgTotal, 30);
+});
+
+test("sync summary carries background time and reads old 3-field arrays", () => {
+  const { halves } = S.buildSyncSummary([{ k: "a", d: "2026-12-11", l: "ja", s: 50, c: 0, b: 20, cb: 0 }], "2026-12-11");
+  const rows = S.rowsFromSyncSummary(halves, {}, "d");
+  assert.equal(rows[0].b, 20);
+  const old = S.rowsFromSyncSummary({ "2026-12a": { "2026-12-01": { es: [10, 2, 1] } } }, {}, "d");
+  assert.equal(old[0].b, 0);
+  assert.equal(S.mergeEntries({ s: 1, b: 1, cb: 0 }, { s: 2, b: 2, cb: 1 }).b, 3);
 });

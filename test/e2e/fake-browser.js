@@ -33,7 +33,7 @@
   const local = makeArea("local", store);
   const sync = makeArea("sync", syncStore);
   async function dispatch(msg) {
-    const sender = { tab: { id: 1 }, frameId: 0 };
+    const sender = { tab: { id: 1, active: true, windowId: 1 }, frameId: 0 };
     for (const l of msgListeners) {
       const r = l(clone(msg), sender);
       if (r !== undefined) return clone(await r);
@@ -41,6 +41,9 @@
     return undefined;
   }
   window.__badge = {};
+  const focusListeners = [];
+  // Simulate the OS focusing another app (-1) or the Firefox window (1).
+  window.__fireFocus = (windowId) => focusListeners.forEach((l) => l(windowId));
   window.__store = store;
   window.__sync = syncStore;
   window.browser = {
@@ -54,8 +57,14 @@
     tabs: {
       onRemoved: { addListener() {} },
       onUpdated: { addListener() {} },
-      query: async () => [{ id: 1 }],
+      query: async () => [{ id: 1, active: true, windowId: 1 }],
+      onActivated: { addListener() {} },
       sendMessage: (id, m) => dispatch(m),
+    },
+    windows: {
+      WINDOW_ID_NONE: -1,
+      getLastFocused: async () => ({ id: 1, focused: true }),
+      onFocusChanged: { addListener: (l) => focusListeners.push(l) },
     },
     browserAction: {
       setBadgeText: async ({ text }) => { window.__badge.text = text; },

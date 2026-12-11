@@ -33,6 +33,13 @@
           <option value="with">With subtitles only</option>
         </select>
       </label>
+      <label>Focus
+        <select id="focus-filter">
+          <option value="all">Focused + background</option>
+          <option value="focused">Firefox focused only</option>
+          <option value="background">In background only</option>
+        </select>
+      </label>
     </div>
 
     <section class="tiles">
@@ -41,6 +48,7 @@
       <div class="card tile"><div class="muted" id="t-videos-label">Videos</div><div class="tile-value" id="t-videos">0</div></div>
       <div class="card tile"><div class="muted">Daily average</div><div class="tile-value" id="t-avg">0s</div></div>
       <div class="card tile"><div class="muted">Without subtitles</div><div class="tile-value" id="t-nosubs">–</div><div class="muted small" id="t-nosubs-sub"></div></div>
+      <div class="card tile"><div class="muted">In background</div><div class="tile-value" id="t-bg">–</div><div class="muted small" id="t-bg-sub"></div></div>
     </section>
 
     <section class="grid2">
@@ -66,13 +74,9 @@
         <div id="subs"></div>
       </div>
       <div class="card">
-        <div class="section-head">
-          <h2>Devices</h2>
-          <button type="button" id="sync-now">Sync now</button>
-        </div>
-        <p class="muted small">Totals combine every device signed in to the same Firefox account with add-on sync turned on. Each device syncs a daily summary; per-video details stay on the device that watched them.</p>
-        <div id="devices"></div>
-        <p id="sync-error" class="small" role="status"></p>
+        <h2>Focus</h2>
+        <p class="muted small">Time with Firefox as the window you're using and this tab selected, vs. time it played in the background — e.g. while you were in a game, another app, or another tab.</p>
+        <div id="focus"></div>
       </div>
     </section>
 
@@ -103,10 +107,21 @@
         </form>
       </div>
       <div class="card">
+        <div class="section-head">
+          <h2>Devices</h2>
+          <button type="button" id="sync-now">Sync now</button>
+        </div>
+        <p class="muted small">Totals combine every device signed in to the same Firefox account with add-on sync turned on. Each device syncs a daily summary; per-video details stay on the device that watched them.</p>
+        <div id="devices"></div>
+        <p id="sync-error" class="small" role="status"></p>
+      </div>
+    </section>
+
+    <section class="card settings">
         <h2>Settings</h2>
         <label class="check"><input type="checkbox" id="s-trackingPaused"> Pause all tracking</label>
         <label class="check"><input type="checkbox" id="s-ignoreMuted"> Don't count muted videos (autoplay previews)</label>
-        <label class="check"><input type="checkbox" id="s-ignoreHidden"> Don't count videos in background tabs</label>
+        <label class="check"><input type="checkbox" id="s-ignoreHidden"> Don't count hidden tabs at all (Firefox minimized or another tab selected)</label>
         <label class="check"><input type="checkbox" id="s-ignoreAds"> Don't count YouTube ads</label>
 
         <h2 class="mt">Your data</h2>
@@ -118,7 +133,6 @@
           <button type="button" id="reset" class="danger">Delete all data</button>
         </div>
         <p id="data-msg" class="small secondary" role="status"></p>
-      </div>
     </section>
   </main>
   <div id="tooltip" class="tooltip" role="tooltip" hidden></div>

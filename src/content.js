@@ -439,7 +439,7 @@
     const key = safe(() => adapter.videoKey(video), genericVideoKey(location.href));
     if (!ctx || ctx.key !== key) {
       const old = ctx;
-      ctx = { key, video, pending: 0, pendingSub: 0, pendingSubLangs: {}, subs: null, detection: null, detected: false, title: "", url: location.href };
+      ctx = { key, video, pending: 0, pendingSub: 0, pendingSubLangs: {}, pendingBg: 0, pendingSubBg: 0, subs: null, detection: null, detected: false, title: "", url: location.href };
       if (old) flush(old);
       detect(ctx).then(() => sendStatus(true));
     }
@@ -462,18 +462,37 @@
       ctx.subsSig = subsSig;
       sendStatus(counting);
     }
-    if (tickCount % FLUSH_EVERY_TICKS === 0) flush();
+    if (tickCount % FLUSH_EVERY_TICKS === 0) {
+      flush();
+      refreshFocus(); // safety net in case a focus-change message was missed
+    }
   }
 
   /** Add watched seconds, noting whether subtitles were on and in which language. */
   function addTime(c, seconds) {
     if (!(seconds > 0)) return;
+    const background = !isFocused();
     c.pending += seconds;
+    if (background) c.pendingBg += seconds;
     if (c.subs && c.subs.on) {
       c.pendingSub += seconds;
+      if (background) c.pendingSubBg += seconds;
       const l = c.subs.lang || "und";
       c.pendingSubLangs[l] = (c.pendingSubLangs[l] || 0) + seconds;
     }
+  }
+
+  // "Focused" = this tab is the selected tab of the Firefox window that has OS focus.
+  // Anything else (another app in front, Firefox minimized, another tab or window
+  // selected) counts as background time. The background script tells us when it changes.
+  let windowFocused = true;
+  function isFocused() {
+    return windowFocused && !document.hidden;
+  }
+  function refreshFocus() {
+    api.runtime.sendMessage({ type: "getFocus" }).then((f) => {
+      if (typeof f === "boolean") windowFocused = f;
+    }).catch(() => {});
   }
 
   async function flush(c = ctx) {
@@ -485,6 +504,10 @@
       const seconds = c.pending;
       const subSeconds = c.pendingSub;
       const subLangs = c.pendingSubLangs;
+      const bgSeconds = c.pendingBg;
+      const subBgSeconds = c.pendingSubBg;
+      c.pendingBg = 0;
+      c.pendingSubBg = 0;
       c.pending = 0;
       c.pendingSub = 0;
       c.pendingSubLangs = {};
@@ -495,6 +518,8 @@
           seconds,
           subSeconds,
           subLangs,
+          bgSeconds,
+          subBgSeconds,
           lang: c.detection.lang,
           source: c.detection.source,
           title: c.title,
@@ -522,6 +547,7 @@
         lang: ctx.detection.lang,
         source: ctx.detection.source,
         playing: !!playing,
+        focused: isFocused(),
         subtitles: ctx.subs || { on: false, lang: null },
         paused: !!settings.trackingPaused,
       },
@@ -530,6 +556,7 @@
 
   function start() {
     idleTicks = 0;
+    if (!timer) refreshFocus();
     if (!timer) timer = setInterval(tick, TICK_MS);
   }
 
@@ -565,6 +592,17 @@
 
   // The popup asks "what's playing here?" through the background page.
   api.runtime.onMessage.addListener((msg) => {
+    if (msg && msg.type === "focus" && typeof msg.focused === "boolean") {
+      // Close out the time so far under the old state before switching.
+      if (msg.focused !== windowFocused && ctx && ctx.video && samples.has(ctx.video) && shouldCount(ctx.video)) {
+        const v = ctx.video;
+        const now = { real: performance.now(), media: v.currentTime };
+        addTime(ctx, measureElapsed(samples.get(v), now, v.playbackRate));
+        samples.set(v, now);
+      }
+      windowFocused = msg.focused;
+      return undefined;
+    }
     if (msg && msg.type === "requestStatus" && ctx) sendStatus(wasCounting);
   });
 

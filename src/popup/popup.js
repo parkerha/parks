@@ -44,7 +44,7 @@
       hero.textContent = formatDuration(agg.total);
       label.textContent = `watched ${RANGE_LABEL[range]} · ${nLangs} language${nLangs === 1 ? "" : "s"}${devText}`;
       const noSubs = agg.total ? Math.round(((agg.total - agg.subTotal) / agg.total) * 100) : 0;
-      subsLine.textContent = agg.total ? `${noSubs}% without subtitles` : "";
+      subsLine.textContent = agg.total ? `${noSubs}% without subtitles${bgText(agg.bgTotal)}` : "";
       document.getElementById("langs").replaceChildren(langList(sorted, agg.total, slots));
     } else {
       const sub = agg.subs[focus] || { s: 0, c: 0 };
@@ -53,7 +53,7 @@
         el("strong", { class: "focus-lang", text: languageName(focus) }),
         ` watched ${RANGE_LABEL[range]}${devText}${focusNote ? ` (${focusNote})` : ""}`,
       );
-      subsLine.textContent = sub.s ? `${Math.round(((sub.s - Math.min(sub.c, sub.s)) / sub.s) * 100)}% without subtitles` : "";
+      subsLine.textContent = sub.s ? `${Math.round(((sub.s - Math.min(sub.c, sub.s)) / sub.s) * 100)}% without subtitles${bgText(sub.b)}` : "";
       document.getElementById("langs").replaceChildren();
     }
 
@@ -141,6 +141,10 @@
       }),
       ...(fixOpen ? [controls, ruleRow] : []),
     );
+  }
+
+  function bgText(secs) {
+    return secs >= 30 ? ` · ${formatDuration(secs)} in background` : "";
   }
 
   function subtitleText(subs) {

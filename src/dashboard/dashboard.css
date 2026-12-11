@@ -5,7 +5,7 @@ h2 { margin: 0 0 12px; font-size: 15px; }
 h2.mt { margin-top: 20px; }
 .top p { margin: 4px 0 0; }
 .small { font-size: 12px; }
-.tiles { display: grid; grid-template-columns: repeat(5, 1fr); gap: 12px; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
 .filters { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; }
 .filters label { display: flex; gap: 6px; align-items: center; color: var(--text-secondary); }
 .tile-value { font-size: 26px; font-weight: 600; margin-top: 4px; }
@@ -62,7 +62,9 @@ table td, table th { font-variant-numeric: tabular-nums; }
 .subs-none { background: var(--subs-none); }
 .subs-same { background: var(--subs-same); }
 .subs-other { background: var(--subs-other); }
-.legend .key.subs-none, .legend .key.subs-same, .legend .key.subs-other { display: inline-block; }
+.focus-fg { background: var(--subs-none); }
+.focus-bg { background: var(--subs-other); }
+.legend .key { display: inline-block; }
 .subs-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
 .subs-row.total { padding-bottom: 10px; border-bottom: 1px solid var(--grid); font-weight: 600; }
 .subs-head { display: flex; justify-content: space-between; margin-bottom: 4px; }
